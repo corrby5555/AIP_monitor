@@ -4,8 +4,10 @@ Monitor intern pentru serviciile AIP. Verifică servicii HTTP, TCP, DNS și SMTP
 
 ## Cerințe
 
-- Node.js 20 sau mai nou
+- Node.js 14.21.3 sau mai nou (compatibilitate menținută pentru serverul Debian 9 existent)
 - acces din serverul monitorului către țintele din `servers.json`
+
+Node.js 14 și Debian 9 nu mai primesc actualizări de securitate. Varianta legacy trebuie expusă numai în rețeaua internă, ideal cu `MONITOR_USER` și `MONITOR_PASSWORD` configurate.
 
 ## Instalare locală
 
@@ -59,7 +61,7 @@ Prima instalare:
 sudo useradd --system --home /opt/aip-monitor --shell /usr/sbin/nologin aipmonitor
 sudo git clone git@github.com:ORGANIZATIE/aip-monitor.git /opt/aip-monitor
 cd /opt/aip-monitor
-sudo npm ci --omit=dev
+sudo npm ci --only=production
 sudo cp .env.example .env
 sudo chown -R aipmonitor:aipmonitor /opt/aip-monitor
 sudo chmod 600 .env
@@ -81,7 +83,7 @@ Actualizare ulterioară:
 ```bash
 cd /opt/aip-monitor
 sudo -u aipmonitor git pull --ff-only
-sudo -u aipmonitor npm ci --omit=dev
+sudo -u aipmonitor npm ci --only=production
 sudo systemctl restart aip-monitor
 ```
 
