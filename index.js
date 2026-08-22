@@ -94,15 +94,24 @@ const statusHistory = new StatusHistoryStore({
   serviceNames: servers.map((target) => target.name),
 });
 
-const mailer = nodemailer.createTransport({
+const smtpOptions = {
   host: process.env.SMTP_HOST,
   port: Number(process.env.SMTP_PORT || 465),
   secure: process.env.SMTP_SECURE === "true",
-  auth: {
+};
+
+if (process.env.SMTP_USER) {
+  smtpOptions.auth = {
     user: process.env.SMTP_USER,
     pass: process.env.SMTP_PASS,
-  },
-});
+  };
+}
+
+if (process.env.SMTP_TLS_SERVERNAME) {
+  smtpOptions.tls = { servername: process.env.SMTP_TLS_SERVERNAME };
+}
+
+const mailer = nodemailer.createTransport(smtpOptions);
 
 function now() {
   return new Date().toISOString();

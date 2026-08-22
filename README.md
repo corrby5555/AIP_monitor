@@ -48,6 +48,8 @@ TELEGRAM_CHAT_ID=123456789,987654321
 
 Pentru Telegram se folosesc ID-urile numerice ale conversațiilor, nu numele de utilizator. Fiecare persoană trebuie să fi deschis conversația cu botul și să fi apăsat **Start** înainte ca botul să-i poată trimite mesaje.
 
+Pentru un relay SMTP intern fără autentificare, `SMTP_USER` și `SMTP_PASS` pot rămâne goale. Dacă `SMTP_HOST` este un IP intern, iar certificatul TLS este emis pentru un nume DNS, configurează acel nume în `SMTP_TLS_SERVERNAME` pentru validarea certificatului.
+
 ## Comportament
 
 - toate serviciile sunt verificate în paralel;
