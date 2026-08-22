@@ -1,0 +1,23 @@
+[Unit]
+Description=AIP Monitor
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=aipmonitor
+Group=aipmonitor
+WorkingDirectory=/opt/aip-monitor
+Environment=NODE_ENV=production
+ExecStart=/usr/bin/npm start
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/opt/aip-monitor
+
+[Install]
+WantedBy=multi-user.target
+

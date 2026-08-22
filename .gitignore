@@ -1,0 +1,9 @@
+node_modules/
+.env
+history.log
+history.log.*
+*.old
+.DS_Store
+ls/
+npm-debug.log*
+

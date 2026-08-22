@@ -1,0 +1,71 @@
+[
+  {
+    "name": "Website",
+    "type": "http",
+    "url": "http://10.0.0.245:3005/api/health",
+    "expectJson": { "status": "ok" },
+    "timeout": 5000
+  },
+  {
+    "name": "Directus",
+    "type": "http",
+    "url": "http://10.0.0.245:8055/server/health",
+    "expectJson": { "status": "ok" },
+    "timeout": 5000
+  },
+  {
+    "name": "Promovare",
+    "type": "http",
+    "url": "http://10.0.0.245:3011/api/health",
+    "expectJson": { "status": "ok" },
+    "timeout": 5000
+  },
+  {
+    "name": "Reglementari",
+    "type": "http",
+    "url": "http://10.0.0.245:3015/api/health",
+    "expectJson": { "status": "ok" },
+    "timeout": 5000
+  },
+  {
+    "name": "DNS Server",
+    "type": "dns",
+    "host": "10.0.0.243",
+    "domain": "google.com",
+    "timeout": 5000
+  },
+  {
+    "name": "Mail SMTP",
+    "type": "smtp",
+    "host": "10.0.0.244",
+    "port": 25,
+    "timeout": 7000
+  },
+  {
+    "name": "Mail Submission",
+    "type": "tcp",
+    "host": "10.0.0.244",
+    "port": 587,
+    "timeout": 5000
+  },
+  {
+    "name": "Mail IMAPS",
+    "type": "tcp",
+    "host": "10.0.0.244",
+    "port": 993,
+    "timeout": 5000
+  },
+  {
+    "name": "Synology DSM",
+    "type": "http",
+    "url": "http://10.0.0.231:5000/webapi/query.cgi",
+    "timeout": 5000
+  },
+  {
+    "name": "Synology SMB",
+    "type": "tcp",
+    "host": "10.0.0.231",
+    "port": 445,
+    "timeout": 5000
+  }
+]
