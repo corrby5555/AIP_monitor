@@ -1,6 +1,7 @@
 const assert = require("assert").strict;
 const fs = require("fs");
 const path = require("path");
+const { recipientList } = require("../lib/recipients");
 
 const servers = JSON.parse(
   fs.readFileSync(path.join(__dirname, "..", "servers.json"), "utf8"),
@@ -28,5 +29,12 @@ function testHealthEndpoints() {
   console.log("✔ serviciile web critice folosesc endpointuri health cu validare JSON");
 }
 
+function testRecipientLists() {
+  assert.deepEqual(recipientList("eu@example.ro, coleg@example.ro"), ["eu@example.ro", "coleg@example.ro"]);
+  assert.deepEqual(recipientList("12345; 67890\n12345"), ["12345", "67890"]);
+  console.log("✔ listele de destinatari email și Telegram acceptă mai multe valori");
+}
+
 testConfiguration();
 testHealthEndpoints();
+testRecipientLists();

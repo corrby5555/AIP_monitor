@@ -8,6 +8,7 @@ const dns = require("dns");
 const path = require("path");
 const crypto = require("crypto");
 const { StatusHistoryStore, DAY_MS } = require("./lib/status-history");
+const { recipientList } = require("./lib/recipients");
 
 const APP_DIR = __dirname;
 dotenv.config({ path: path.join(APP_DIR, ".env") });
@@ -141,16 +142,25 @@ function addHistory(line) {
 async function sendTelegram(text) {
   if (process.env.TELEGRAM_ENABLED !== "true") return;
 
-  await axios.post(
-    `https://api.telegram.org/bot${process.env.TELEGRAM_BOT_TOKEN}/sendMessage`,
-    {
-      chat_id: process.env.TELEGRAM_CHAT_ID,
-      text,
-    },
-    {
-      timeout: 10000,
-    }
+  const chatIds = recipientList(process.env.TELEGRAM_CHAT_ID);
+  if (chatIds.length === 0) throw new Error("TELEGRAM_CHAT_ID nu conține niciun destinatar.");
+
+  const deliveries = await Promise.allSettled(
+    chatIds.map((chatId) =>
+      axios.post(
+        `https://api.telegram.org/bot${process.env.TELEGRAM_BOT_TOKEN}/sendMessage`,
+        { chat_id: chatId, text },
+        { timeout: 10000 },
+      ),
+    ),
   );
+  const failures = deliveries
+    .map((result, index) => ({ result, chatId: chatIds[index] }))
+    .filter(({ result }) => result.status === "rejected");
+
+  if (failures.length > 0) {
+    throw new Error(`Trimiterea a eșuat pentru chat ID: ${failures.map(({ chatId }) => chatId).join(", ")}`);
+  }
 }
 
 async function sendEmail(subject, text) {
@@ -158,7 +168,7 @@ async function sendEmail(subject, text) {
 
   await mailer.sendMail({
     from: process.env.MAIL_FROM || process.env.SMTP_USER,
-    to: process.env.MAIL_TO,
+    to: recipientList(process.env.MAIL_TO),
     subject,
     text,
   });

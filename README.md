@@ -39,6 +39,15 @@ Butonul **Afișează graficul** deschide istoricul vizual al serviciilor. Sunt d
 
 Fișierul `.env` conține secrete și nu trebuie publicat în GitHub. Folosește `.env.example` drept model. Pentru dashboard se poate activa autentificarea HTTP Basic prin `MONITOR_USER` și `MONITOR_PASSWORD`.
 
+Notificările pot avea mai mulți destinatari, separați prin virgulă:
+
+```dotenv
+MAIL_TO=utilizator@example.com,coleg@example.com
+TELEGRAM_CHAT_ID=123456789,987654321
+```
+
+Pentru Telegram se folosesc ID-urile numerice ale conversațiilor, nu numele de utilizator. Fiecare persoană trebuie să fi deschis conversația cu botul și să fi apăsat **Start** înainte ca botul să-i poată trimite mesaje.
+
 ## Comportament
 
 - toate serviciile sunt verificate în paralel;
