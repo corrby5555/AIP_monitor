@@ -1582,7 +1582,7 @@ app.get("/", (req, res) => {
                   var pointX = left + (Date.parse(point.t) - from) / span * plotWidth;
                   var pointY = point.s[service] ? y - 7 : y + 7;
                   context.beginPath();
-                  context.arc(pointX, pointY, chartData.aggregated ? 3 : 2.4, 0, Math.PI * 2);
+                  context.arc(pointX, pointY, chartData.aggregated ? 4.5 : 3.6, 0, Math.PI * 2);
                   context.fillStyle = point.s[service] ? "#16a34a" : "#dc2626";
                   context.fill();
                 });
