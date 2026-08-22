@@ -46,7 +46,8 @@ Fișierul `.env` conține secrete și nu trebuie publicat în GitHub. Folosește
 - istoricul este rotit când depășește `MAX_HISTORY_BYTES`;
 - ultimele evenimente sunt reîncărcate în interfață după restart.
 - fiecare test este salvat zilnic în `STATUS_HISTORY_DIR`, cu retenție implicită de 90 zile;
-- endpointul protejat `/api/status-history` furnizează datele pentru grafic.
+- endpointul protejat `/api/status-history` furnizează datele pentru grafic și acceptă intervale exacte prin parametrii `from` și `to` (ISO 8601);
+- graficul folosește aproape toată lățimea ferestrei și permite interval personalizat, selecție prin tragere, zoom cu rotița și detalii la trecerea cursorului.
 
 ## Deploy prin GitHub pe 10.0.0.240
 

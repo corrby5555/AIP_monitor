@@ -7,7 +7,7 @@ const net = require("net");
 const dns = require("dns");
 const path = require("path");
 const crypto = require("crypto");
-const { StatusHistoryStore } = require("./lib/status-history");
+const { StatusHistoryStore, DAY_MS } = require("./lib/status-history");
 
 const APP_DIR = __dirname;
 dotenv.config({ path: path.join(APP_DIR, ".env") });
@@ -596,8 +596,15 @@ app.get("/health", (req, res) => {
 app.get("/api/status-history", async (req, res) => {
   const hours = Math.max(1, Math.min(Number(req.query.hours) || 24, STATUS_RETENTION_DAYS * 24));
   const maxBuckets = Math.max(100, Math.min(Number(req.query.maxBuckets) || 1600, 4000));
-  const to = new Date();
-  const from = new Date(to.getTime() - hours * 60 * 60 * 1000);
+  const nowMs = Date.now();
+  const oldestMs = nowMs - STATUS_RETENTION_DAYS * DAY_MS;
+  const requestedTo = Date.parse(req.query.to);
+  const requestedFrom = Date.parse(req.query.from);
+  const toMs = Math.max(oldestMs, Math.min(Number.isFinite(requestedTo) ? requestedTo : nowMs, nowMs));
+  const fallbackFrom = toMs - hours * 60 * 60 * 1000;
+  const fromMs = Math.max(oldestMs, Math.min(Number.isFinite(requestedFrom) ? requestedFrom : fallbackFrom, toMs - 1000));
+  const to = new Date(toMs);
+  const from = new Date(fromMs);
 
   try {
     res.json(await statusHistory.query({ from, to, maxBuckets }));
@@ -892,6 +899,26 @@ app.get("/", (req, res) => {
             padding: 8px 34px 8px 12px;
           }
 
+          .chart-date-field {
+            display: inline-flex;
+            align-items: center;
+            gap: 7px;
+            color: var(--text-secondary);
+            font-size: 13px;
+          }
+
+          .chart-date-input {
+            min-width: 190px;
+            min-height: 40px;
+            padding: 8px 10px;
+            border: 1px solid var(--border);
+            border-radius: 10px;
+            background: var(--card-bg);
+            color: var(--text-main);
+            font: inherit;
+            font-size: 14px;
+          }
+
           .overview-card,
           .detail-card,
           .history-card,
@@ -908,8 +935,11 @@ app.get("/", (req, res) => {
           }
 
           .status-history-card {
+            width: calc(100vw - 32px);
+            margin-left: 50%;
             margin-bottom: 28px;
             padding: 22px;
+            transform: translateX(-50%);
           }
 
           .status-history-card[hidden] {
@@ -956,6 +986,16 @@ app.get("/", (req, res) => {
           #status-history-canvas {
             display: block;
             width: 100%;
+            cursor: crosshair;
+            touch-action: none;
+            user-select: none;
+          }
+
+          .chart-hover {
+            min-height: 20px;
+            margin-top: 9px;
+            color: var(--text-main);
+            font-size: 13px;
           }
 
           .chart-legend {
@@ -1284,6 +1324,27 @@ app.get("/", (req, res) => {
             .summary-status {
               grid-column: 2;
             }
+
+            .status-history-card {
+              width: calc(100vw - 12px);
+              padding: 14px;
+            }
+
+            .chart-controls,
+            .chart-date-field {
+              align-items: stretch;
+              width: 100%;
+            }
+
+            .chart-date-field {
+              flex-direction: column;
+              gap: 4px;
+            }
+
+            .chart-date-input,
+            .chart-select {
+              width: 100%;
+            }
           }
         </style>
       </head>
@@ -1356,7 +1417,15 @@ app.get("/", (req, res) => {
                   <option value="168">Ultimele 7 zile</option>
                   <option value="720">Ultimele 30 zile</option>
                   <option value="2160">Ultimele 90 zile</option>
+                  <option value="custom" hidden>Interval personalizat</option>
                 </select>
+                <label class="chart-date-field" for="history-from">De la
+                  <input id="history-from" class="chart-date-input" type="datetime-local" step="60">
+                </label>
+                <label class="chart-date-field" for="history-to">Până la
+                  <input id="history-to" class="chart-date-input" type="datetime-local" step="60">
+                </label>
+                <button id="history-apply" class="chart-refresh" type="button">Aplică</button>
                 <button id="history-refresh" class="chart-refresh" type="button">Reîncarcă</button>
               </div>
             </div>
@@ -1364,6 +1433,7 @@ app.get("/", (req, res) => {
             <div class="chart-viewport">
               <canvas id="status-history-canvas" role="img" aria-label="Graficul stărilor serviciilor în timp"></canvas>
             </div>
+            <div id="history-hover" class="chart-hover">Trage pe grafic pentru apropiere · rotița mouse-ului mărește sau micșorează · dublu clic revine la intervalul ales.</div>
             <div class="chart-legend">
               <span class="legend-item"><span class="legend-dot legend-online"></span>Online</span>
               <span class="legend-item"><span class="legend-dot legend-offline"></span>Offline</span>
@@ -1395,13 +1465,61 @@ app.get("/", (req, res) => {
             var toggle = document.getElementById("history-toggle");
             var card = document.getElementById("status-history-card");
             var range = document.getElementById("history-range");
+            var fromInput = document.getElementById("history-from");
+            var toInput = document.getElementById("history-to");
+            var apply = document.getElementById("history-apply");
             var refresh = document.getElementById("history-refresh");
             var status = document.getElementById("history-chart-status");
+            var hover = document.getElementById("history-hover");
             var canvas = document.getElementById("status-history-canvas");
             var chartData = null;
+            var chartLayout = null;
+            var dragStartX = null;
+            var dragCurrentX = null;
+            var currentFrom = 0;
+            var currentTo = 0;
+            var retentionDays = ${STATUS_RETENTION_DAYS};
+            var lastPreset = "24";
+            var wheelTimer = null;
+            var MIN_SPAN = 5 * 60 * 1000;
 
-            function timeLabel(value, hours) {
-              var options = hours > 168
+            function pad(value) {
+              return String(value).padStart(2, "0");
+            }
+
+            function localInputValue(value) {
+              var date = new Date(value);
+              return date.getFullYear() + "-" + pad(date.getMonth() + 1) + "-" + pad(date.getDate()) + "T" + pad(date.getHours()) + ":" + pad(date.getMinutes());
+            }
+
+            function setWindow(from, to, custom) {
+              var nowMs = Date.now();
+              var oldestMs = nowMs - retentionDays * 24 * 60 * 60 * 1000;
+              var end = Math.min(Number(to) || nowMs, nowMs);
+              var start = Number(from) || end - 24 * 60 * 60 * 1000;
+              start = Math.max(oldestMs, Math.min(start, end - MIN_SPAN));
+              end = Math.max(start + MIN_SPAN, end);
+              if (end > nowMs) {
+                end = nowMs;
+                start = Math.max(oldestMs, end - Math.max(MIN_SPAN, Number(to) - Number(from)));
+              }
+              currentFrom = start;
+              currentTo = end;
+              fromInput.value = localInputValue(start);
+              toInput.value = localInputValue(end);
+              if (custom) range.value = "custom";
+            }
+
+            function applyPreset(load) {
+              var hours = Number(range.value);
+              if (!Number.isFinite(hours)) return;
+              var end = Date.now();
+              setWindow(end - hours * 60 * 60 * 1000, end, false);
+              if (load) loadChart();
+            }
+
+            function timeLabel(value, span) {
+              var options = span > 7 * 24 * 60 * 60 * 1000
                 ? { day: "2-digit", month: "2-digit", year: "2-digit" }
                 : { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" };
               return new Intl.DateTimeFormat("ro-RO", options).format(new Date(value));
@@ -1411,11 +1529,11 @@ app.get("/", (req, res) => {
               if (!chartData) return;
               var services = chartData.services || [];
               var viewportWidth = canvas.parentElement.clientWidth || 900;
-              var cssWidth = Math.max(780, viewportWidth);
+              var cssWidth = Math.max(320, viewportWidth);
               var rowHeight = 42;
               var top = 30;
               var bottom = 58;
-              var left = 175;
+              var left = Math.min(175, Math.max(110, cssWidth * 0.22));
               var right = 24;
               var cssHeight = Math.max(260, top + bottom + services.length * rowHeight);
               var ratio = window.devicePixelRatio || 1;
@@ -1444,7 +1562,7 @@ app.get("/", (req, res) => {
                 context.moveTo(x, top - 10);
                 context.lineTo(x, plotBottom + 8);
                 context.stroke();
-                context.fillText(timeLabel(from + span * grid / 6, Number(range.value)), x, plotBottom + 28);
+                context.fillText(timeLabel(from + span * grid / 6, span), x, plotBottom + 28);
               }
 
               services.forEach(function (service, serviceIndex) {
@@ -1475,14 +1593,30 @@ app.get("/", (req, res) => {
                 context.font = "14px Inter, Arial, sans-serif";
                 context.fillText("Nu există încă verificări în intervalul selectat.", left + plotWidth / 2, cssHeight / 2);
               }
+
+              chartLayout = { left: left, right: left + plotWidth, top: top - 10, bottom: plotBottom + 8, from: from, to: to };
+              if (dragStartX !== null && dragCurrentX !== null) {
+                var selectionLeft = Math.min(dragStartX, dragCurrentX);
+                var selectionWidth = Math.abs(dragCurrentX - dragStartX);
+                context.fillStyle = "rgba(37, 99, 235, 0.16)";
+                context.fillRect(selectionLeft, chartLayout.top, selectionWidth, chartLayout.bottom - chartLayout.top);
+                context.strokeStyle = "#2563eb";
+                context.strokeRect(selectionLeft, chartLayout.top, selectionWidth, chartLayout.bottom - chartLayout.top);
+              }
             }
 
             async function loadChart() {
               status.textContent = "Se încarcă istoricul...";
               try {
-                var response = await fetch("/api/status-history?hours=" + encodeURIComponent(range.value) + "&maxBuckets=1600", { cache: "no-store" });
+                var query = "from=" + encodeURIComponent(new Date(currentFrom).toISOString()) + "&to=" + encodeURIComponent(new Date(currentTo).toISOString()) + "&maxBuckets=1600";
+                var response = await fetch("/api/status-history?" + query, { cache: "no-store" });
                 if (!response.ok) throw new Error("HTTP " + response.status);
                 chartData = await response.json();
+                retentionDays = chartData.retentionDays || retentionDays;
+                currentFrom = Date.parse(chartData.from);
+                currentTo = Date.parse(chartData.to);
+                fromInput.value = localInputValue(currentFrom);
+                toInput.value = localInputValue(currentTo);
                 var mode = chartData.aggregated ? " · afișare agregată" : " · fiecare test este afișat";
                 status.textContent = chartData.rawSamples + " cicluri de verificare" + mode + " · retenție " + chartData.retentionDays + " zile";
                 drawChart();
@@ -1495,14 +1629,109 @@ app.get("/", (req, res) => {
               card.hidden = !card.hidden;
               toggle.setAttribute("aria-expanded", String(!card.hidden));
               toggle.textContent = card.hidden ? "Afișează graficul" : "Ascunde graficul";
-              if (!card.hidden) loadChart();
+              if (!card.hidden) {
+                applyPreset(false);
+                loadChart();
+              }
             });
-            range.addEventListener("change", loadChart);
-            refresh.addEventListener("click", loadChart);
+            range.addEventListener("change", function () {
+              if (range.value !== "custom") {
+                lastPreset = range.value;
+                applyPreset(true);
+              }
+            });
+            apply.addEventListener("click", function () {
+              var selectedFrom = new Date(fromInput.value).getTime();
+              var selectedTo = new Date(toInput.value).getTime();
+              if (!Number.isFinite(selectedFrom) || !Number.isFinite(selectedTo) || selectedFrom >= selectedTo) {
+                status.textContent = "Alege un interval valid: «De la» trebuie să fie înainte de «Până la».";
+                return;
+              }
+              setWindow(selectedFrom, selectedTo, true);
+              loadChart();
+            });
+            refresh.addEventListener("click", function () {
+              if (range.value === "custom") loadChart();
+              else applyPreset(true);
+            });
             window.addEventListener("resize", drawChart);
+
+            function canvasX(event) {
+              var rect = canvas.getBoundingClientRect();
+              return Math.max(chartLayout.left, Math.min(event.clientX - rect.left, chartLayout.right));
+            }
+
+            function timeAtX(x) {
+              return chartLayout.from + (x - chartLayout.left) / (chartLayout.right - chartLayout.left) * (chartLayout.to - chartLayout.from);
+            }
+
+            canvas.addEventListener("mousedown", function (event) {
+              if (!chartLayout || event.button !== 0) return;
+              dragStartX = canvasX(event);
+              dragCurrentX = dragStartX;
+              drawChart();
+            });
+            canvas.addEventListener("mousemove", function (event) {
+              if (!chartLayout || !chartData) return;
+              var x = canvasX(event);
+              if (dragStartX !== null) {
+                dragCurrentX = x;
+                drawChart();
+                return;
+              }
+              var points = chartData.points || [];
+              if (!points.length) return;
+              var targetTime = timeAtX(x);
+              var nearest = points.reduce(function (best, point) {
+                return Math.abs(Date.parse(point.t) - targetTime) < Math.abs(Date.parse(best.t) - targetTime) ? point : best;
+              }, points[0]);
+              var online = [];
+              var offline = [];
+              Object.keys(nearest.s || {}).forEach(function (name) {
+                (nearest.s[name] ? online : offline).push(name);
+              });
+              hover.textContent = new Intl.DateTimeFormat("ro-RO", { dateStyle: "medium", timeStyle: "medium" }).format(new Date(nearest.t)) + " · Online: " + (online.join(", ") || "—") + " · Offline: " + (offline.join(", ") || "—");
+            });
+            window.addEventListener("mouseup", function () {
+              if (dragStartX === null || !chartLayout) return;
+              var startX = dragStartX;
+              var endX = dragCurrentX;
+              dragStartX = null;
+              dragCurrentX = null;
+              if (Math.abs(endX - startX) < 8) {
+                drawChart();
+                return;
+              }
+              setWindow(timeAtX(Math.min(startX, endX)), timeAtX(Math.max(startX, endX)), true);
+              loadChart();
+            });
+            canvas.addEventListener("mouseleave", function () {
+              if (dragStartX === null) hover.textContent = "Trage pe grafic pentru apropiere · rotița mouse-ului mărește sau micșorează · dublu clic revine la intervalul ales.";
+            });
+            canvas.addEventListener("wheel", function (event) {
+              if (!chartLayout) return;
+              event.preventDefault();
+              var anchor = timeAtX(canvasX(event));
+              var oldSpan = currentTo - currentFrom;
+              var factor = event.deltaY > 0 ? 1.25 : 0.8;
+              var newSpan = Math.max(MIN_SPAN, Math.min(retentionDays * 24 * 60 * 60 * 1000, oldSpan * factor));
+              var position = (anchor - currentFrom) / oldSpan;
+              setWindow(anchor - newSpan * position, anchor + newSpan * (1 - position), true);
+              clearTimeout(wheelTimer);
+              wheelTimer = setTimeout(loadChart, 220);
+            }, { passive: false });
+            canvas.addEventListener("dblclick", function () {
+              if (range.value === "custom") {
+                range.value = lastPreset;
+              }
+              applyPreset(true);
+            });
+
+            applyPreset(false);
             window.setInterval(function () {
               if (card.hidden) window.location.reload();
-              else loadChart();
+              else if (range.value === "custom") loadChart();
+              else applyPreset(true);
             }, 30000);
           })();
         </script>
