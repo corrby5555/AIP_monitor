@@ -1435,8 +1435,8 @@ app.get("/", (req, res) => {
             </div>
             <div id="history-hover" class="chart-hover">Trage pe grafic pentru apropiere · rotița mouse-ului mărește sau micșorează · dublu clic revine la intervalul ales.</div>
             <div class="chart-legend">
-              <span class="legend-item"><span class="legend-dot legend-online"></span>Online</span>
-              <span class="legend-item"><span class="legend-dot legend-offline"></span>Offline</span>
+              <span class="legend-item"><span class="legend-dot legend-online"></span>Online — deasupra liniei</span>
+              <span class="legend-item"><span class="legend-dot legend-offline"></span>Offline — sub linie</span>
               <span>Pentru intervalele agregate, roșu indică cel puțin o cădere în acel interval.</span>
             </div>
           </section>
@@ -1580,8 +1580,9 @@ app.get("/", (req, res) => {
                 (chartData.points || []).forEach(function (point) {
                   if (typeof point.s[service] !== "boolean") return;
                   var pointX = left + (Date.parse(point.t) - from) / span * plotWidth;
+                  var pointY = point.s[service] ? y - 7 : y + 7;
                   context.beginPath();
-                  context.arc(pointX, y, chartData.aggregated ? 3 : 2.4, 0, Math.PI * 2);
+                  context.arc(pointX, pointY, chartData.aggregated ? 3 : 2.4, 0, Math.PI * 2);
                   context.fillStyle = point.s[service] ? "#16a34a" : "#dc2626";
                   context.fill();
                 });
