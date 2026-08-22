@@ -7,6 +7,7 @@ const net = require("net");
 const dns = require("dns");
 const path = require("path");
 const crypto = require("crypto");
+const { StatusHistoryStore } = require("./lib/status-history");
 
 const APP_DIR = __dirname;
 dotenv.config({ path: path.join(APP_DIR, ".env") });
@@ -21,6 +22,8 @@ const FAILS_BEFORE_ALERT = Number(process.env.FAILS_BEFORE_ALERT || 3);
 const HISTORY_FILE = path.resolve(APP_DIR, process.env.HISTORY_FILE || "history.log");
 const MAX_HISTORY_BYTES = Number(process.env.MAX_HISTORY_BYTES || 5 * 1024 * 1024);
 const HISTORY_MEMORY_LIMIT = Number(process.env.HISTORY_MEMORY_LIMIT || 200);
+const STATUS_HISTORY_DIR = path.resolve(APP_DIR, process.env.STATUS_HISTORY_DIR || "status-history");
+const STATUS_RETENTION_DAYS = Number(process.env.STATUS_RETENTION_DAYS || 90);
 
 const state = {};
 let history = loadHistory();
@@ -83,6 +86,12 @@ function loadHistory() {
 }
 
 validateConfiguration();
+
+const statusHistory = new StatusHistoryStore({
+  directory: STATUS_HISTORY_DIR,
+  retentionDays: STATUS_RETENTION_DAYS,
+  serviceNames: servers.map((target) => target.name),
+});
 
 const mailer = nodemailer.createTransport({
   host: process.env.SMTP_HOST,
@@ -516,6 +525,15 @@ async function runChecks() {
       }
     }
 
+    try {
+      await statusHistory.record(
+        now(),
+        results.map(({ target, result }) => ({ name: target.name, online: result.online })),
+      );
+    } catch (error) {
+      addHistory(`STATUS HISTORY ERROR: ${error.message}`);
+    }
+
     await Promise.all(notifications.map((send) => send()));
   } catch (error) {
     addHistory(`CHECK ERROR: ${error.message}`);
@@ -573,6 +591,20 @@ app.get("/health", (req, res) => {
     pending: services.filter((service) => service.online === null).length,
     checkedAt: now(),
   });
+});
+
+app.get("/api/status-history", async (req, res) => {
+  const hours = Math.max(1, Math.min(Number(req.query.hours) || 24, STATUS_RETENTION_DAYS * 24));
+  const maxBuckets = Math.max(100, Math.min(Number(req.query.maxBuckets) || 1600, 4000));
+  const to = new Date();
+  const from = new Date(to.getTime() - hours * 60 * 60 * 1000);
+
+  try {
+    res.json(await statusHistory.query({ from, to, maxBuckets }));
+  } catch (error) {
+    addHistory(`STATUS HISTORY READ ERROR: ${error.message}`);
+    res.status(500).json({ status: "error", message: "Istoricul nu a putut fi citit." });
+  }
 });
 
 app.get("/", (req, res) => {
@@ -732,7 +764,6 @@ app.get("/", (req, res) => {
           name="viewport"
           content="width=device-width, initial-scale=1.0"
         >
-        <meta http-equiv="refresh" content="30">
         <title>Alma Monitor</title>
 
         <style>
@@ -815,9 +846,56 @@ app.get("/", (req, res) => {
             box-shadow: var(--shadow);
           }
 
+          .header-actions {
+            display: flex;
+            flex-wrap: wrap;
+            justify-content: flex-end;
+            gap: 10px;
+          }
+
+          .history-button,
+          .chart-refresh,
+          .chart-select {
+            min-height: 40px;
+            border: 1px solid var(--border);
+            border-radius: 10px;
+            background: var(--card-bg);
+            color: var(--text-main);
+            font: inherit;
+            font-size: 14px;
+            font-weight: 700;
+          }
+
+          .history-button,
+          .chart-refresh {
+            cursor: pointer;
+            padding: 9px 14px;
+            transition: border-color 0.15s ease, background 0.15s ease;
+          }
+
+          .history-button {
+            border-color: #2563eb;
+            background: #2563eb;
+            color: #fff;
+          }
+
+          .history-button:hover {
+            background: #1d4ed8;
+          }
+
+          .chart-refresh:hover {
+            border-color: #94a3b8;
+            background: #f8fafc;
+          }
+
+          .chart-select {
+            padding: 8px 34px 8px 12px;
+          }
+
           .overview-card,
           .detail-card,
-          .history-card {
+          .history-card,
+          .status-history-card {
             background: var(--card-bg);
             border: 1px solid var(--border);
             border-radius: 16px;
@@ -827,6 +905,83 @@ app.get("/", (req, res) => {
           .overview-card {
             padding: 22px;
             margin-bottom: 28px;
+          }
+
+          .status-history-card {
+            margin-bottom: 28px;
+            padding: 22px;
+          }
+
+          .status-history-card[hidden] {
+            display: none;
+          }
+
+          .chart-toolbar {
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            justify-content: space-between;
+            gap: 14px;
+            margin-bottom: 14px;
+          }
+
+          .chart-toolbar h2 {
+            margin: 0;
+            font-size: 22px;
+          }
+
+          .chart-controls,
+          .chart-legend {
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            gap: 10px;
+          }
+
+          .chart-status {
+            min-height: 22px;
+            margin: 0 0 10px;
+            color: var(--text-secondary);
+            font-size: 13px;
+          }
+
+          .chart-viewport {
+            width: 100%;
+            overflow-x: auto;
+            border: 1px solid var(--border);
+            border-radius: 12px;
+            background: #fff;
+          }
+
+          #status-history-canvas {
+            display: block;
+            width: 100%;
+          }
+
+          .chart-legend {
+            margin-top: 12px;
+            color: var(--text-secondary);
+            font-size: 13px;
+          }
+
+          .legend-item {
+            display: inline-flex;
+            align-items: center;
+            gap: 7px;
+          }
+
+          .legend-dot {
+            width: 10px;
+            height: 10px;
+            border-radius: 50%;
+          }
+
+          .legend-online {
+            background: var(--online);
+          }
+
+          .legend-offline {
+            background: var(--offline);
           }
 
           .section-heading {
@@ -1104,6 +1259,10 @@ app.get("/", (req, res) => {
               align-self: flex-start;
             }
 
+            .header-actions {
+              justify-content: flex-start;
+            }
+
             .summary-grid,
             .detail-grid {
               grid-template-columns: 1fr;
@@ -1140,8 +1299,13 @@ app.get("/", (req, res) => {
               </p>
             </div>
 
-            <div class="refresh-info">
-              Actualizare automată la 30 secunde
+            <div class="header-actions">
+              <button id="history-toggle" class="history-button" type="button" aria-expanded="false" aria-controls="status-history-card">
+                Afișează graficul
+              </button>
+              <div class="refresh-info">
+                Actualizare automată la 30 secunde
+              </div>
             </div>
           </header>
 
@@ -1181,6 +1345,32 @@ app.get("/", (req, res) => {
             }
           </section>
 
+          <section id="status-history-card" class="status-history-card" hidden>
+            <div class="chart-toolbar">
+              <h2>Istoric stare servicii</h2>
+              <div class="chart-controls">
+                <label for="history-range">Interval</label>
+                <select id="history-range" class="chart-select">
+                  <option value="6">Ultimele 6 ore</option>
+                  <option value="24" selected>Ultimele 24 ore</option>
+                  <option value="168">Ultimele 7 zile</option>
+                  <option value="720">Ultimele 30 zile</option>
+                  <option value="2160">Ultimele 90 zile</option>
+                </select>
+                <button id="history-refresh" class="chart-refresh" type="button">Reîncarcă</button>
+              </div>
+            </div>
+            <p id="history-chart-status" class="chart-status">Graficul nu a fost încă încărcat.</p>
+            <div class="chart-viewport">
+              <canvas id="status-history-canvas" role="img" aria-label="Graficul stărilor serviciilor în timp"></canvas>
+            </div>
+            <div class="chart-legend">
+              <span class="legend-item"><span class="legend-dot legend-online"></span>Online</span>
+              <span class="legend-item"><span class="legend-dot legend-offline"></span>Offline</span>
+              <span>Pentru intervalele agregate, roșu indică cel puțin o cădere în acel interval.</span>
+            </div>
+          </section>
+
           <h2 class="details-title">Detalii elemente monitorizate</h2>
 
           <div class="details-list">
@@ -1200,6 +1390,122 @@ app.get("/", (req, res) => {
             }
           </section>
         </main>
+        <script>
+          (function () {
+            var toggle = document.getElementById("history-toggle");
+            var card = document.getElementById("status-history-card");
+            var range = document.getElementById("history-range");
+            var refresh = document.getElementById("history-refresh");
+            var status = document.getElementById("history-chart-status");
+            var canvas = document.getElementById("status-history-canvas");
+            var chartData = null;
+
+            function timeLabel(value, hours) {
+              var options = hours > 168
+                ? { day: "2-digit", month: "2-digit", year: "2-digit" }
+                : { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" };
+              return new Intl.DateTimeFormat("ro-RO", options).format(new Date(value));
+            }
+
+            function drawChart() {
+              if (!chartData) return;
+              var services = chartData.services || [];
+              var viewportWidth = canvas.parentElement.clientWidth || 900;
+              var cssWidth = Math.max(780, viewportWidth);
+              var rowHeight = 42;
+              var top = 30;
+              var bottom = 58;
+              var left = 175;
+              var right = 24;
+              var cssHeight = Math.max(260, top + bottom + services.length * rowHeight);
+              var ratio = window.devicePixelRatio || 1;
+              canvas.style.width = cssWidth + "px";
+              canvas.style.height = cssHeight + "px";
+              canvas.width = Math.round(cssWidth * ratio);
+              canvas.height = Math.round(cssHeight * ratio);
+              var context = canvas.getContext("2d");
+              context.scale(ratio, ratio);
+              context.clearRect(0, 0, cssWidth, cssHeight);
+              context.font = "12px Inter, Arial, sans-serif";
+              context.textBaseline = "middle";
+
+              var from = Date.parse(chartData.from);
+              var to = Date.parse(chartData.to);
+              var span = Math.max(1, to - from);
+              var plotWidth = cssWidth - left - right;
+              var plotBottom = top + services.length * rowHeight;
+
+              context.strokeStyle = "#e2e8f0";
+              context.fillStyle = "#64748b";
+              context.textAlign = "center";
+              for (var grid = 0; grid <= 6; grid += 1) {
+                var x = left + plotWidth * grid / 6;
+                context.beginPath();
+                context.moveTo(x, top - 10);
+                context.lineTo(x, plotBottom + 8);
+                context.stroke();
+                context.fillText(timeLabel(from + span * grid / 6, Number(range.value)), x, plotBottom + 28);
+              }
+
+              services.forEach(function (service, serviceIndex) {
+                var y = top + serviceIndex * rowHeight + rowHeight / 2;
+                context.textAlign = "right";
+                context.fillStyle = "#334155";
+                context.font = "600 12px Inter, Arial, sans-serif";
+                context.fillText(service, left - 14, y);
+                context.strokeStyle = "#cbd5e1";
+                context.beginPath();
+                context.moveTo(left, y);
+                context.lineTo(cssWidth - right, y);
+                context.stroke();
+
+                (chartData.points || []).forEach(function (point) {
+                  if (typeof point.s[service] !== "boolean") return;
+                  var pointX = left + (Date.parse(point.t) - from) / span * plotWidth;
+                  context.beginPath();
+                  context.arc(pointX, y, chartData.aggregated ? 3 : 2.4, 0, Math.PI * 2);
+                  context.fillStyle = point.s[service] ? "#16a34a" : "#dc2626";
+                  context.fill();
+                });
+              });
+
+              if (!chartData.rawSamples) {
+                context.textAlign = "center";
+                context.fillStyle = "#64748b";
+                context.font = "14px Inter, Arial, sans-serif";
+                context.fillText("Nu există încă verificări în intervalul selectat.", left + plotWidth / 2, cssHeight / 2);
+              }
+            }
+
+            async function loadChart() {
+              status.textContent = "Se încarcă istoricul...";
+              try {
+                var response = await fetch("/api/status-history?hours=" + encodeURIComponent(range.value) + "&maxBuckets=1600", { cache: "no-store" });
+                if (!response.ok) throw new Error("HTTP " + response.status);
+                chartData = await response.json();
+                var mode = chartData.aggregated ? " · afișare agregată" : " · fiecare test este afișat";
+                status.textContent = chartData.rawSamples + " cicluri de verificare" + mode + " · retenție " + chartData.retentionDays + " zile";
+                drawChart();
+              } catch (error) {
+                status.textContent = "Istoricul nu a putut fi încărcat: " + error.message;
+              }
+            }
+
+            toggle.addEventListener("click", function () {
+              card.hidden = !card.hidden;
+              toggle.setAttribute("aria-expanded", String(!card.hidden));
+              toggle.textContent = card.hidden ? "Afișează graficul" : "Ascunde graficul";
+              if (!card.hidden) loadChart();
+            });
+            range.addEventListener("change", loadChart);
+            refresh.addEventListener("click", loadChart);
+            window.addEventListener("resize", drawChart);
+            window.setInterval(function () {
+              if (card.hidden) window.location.reload();
+              else loadChart();
+            }, 30000);
+          })();
+        </script>
       </body>
     </html>
   `);

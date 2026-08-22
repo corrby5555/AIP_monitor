@@ -19,6 +19,8 @@ npm start
 
 Dashboard-ul folosește implicit portul `9001`. Endpointul propriu de sănătate este `/health`.
 
+Butonul **Afișează graficul** deschide istoricul vizual al serviciilor. Sunt disponibile intervale de 6 ore, 24 ore, 7 zile, 30 zile și 90 zile. Jurnalul brut păstrează fiecare ciclu de verificare; pentru intervalele lungi, API-ul reduce doar rezoluția grafică și marchează cu roșu orice interval în care a existat cel puțin o cădere.
+
 ## Configurare
 
 Țintele sunt declarate în `servers.json`. Pentru serviciile HTTP poate fi definit un obiect `expectJson`; serviciul este online numai dacă răspunsul are status HTTP 2xx/3xx și câmpurile JSON așteptate.
@@ -43,6 +45,8 @@ Fișierul `.env` conține secrete și nu trebuie publicat în GitHub. Folosește
 - notificările Telegram și email sunt independente;
 - istoricul este rotit când depășește `MAX_HISTORY_BYTES`;
 - ultimele evenimente sunt reîncărcate în interfață după restart.
+- fiecare test este salvat zilnic în `STATUS_HISTORY_DIR`, cu retenție implicită de 90 zile;
+- endpointul protejat `/api/status-history` furnizează datele pentru grafic.
 
 ## Deploy prin GitHub pe 10.0.0.240
 
@@ -93,4 +97,3 @@ npm run check
 npm test
 curl http://127.0.0.1:9001/health
 ```
-
