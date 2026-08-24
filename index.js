@@ -987,6 +987,111 @@ app.get("/", (req, res) => {
             gap: 10px;
           }
 
+          .history-slider {
+            margin: 2px 0 14px;
+            padding: 11px 14px 8px;
+            border: 1px solid var(--border);
+            border-radius: 12px;
+            background: #f8fafc;
+          }
+
+          .history-slider-summary,
+          .history-slider-scale {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 12px;
+            color: var(--text-secondary);
+            font-size: 12px;
+          }
+
+          .history-slider-selection-label {
+            color: var(--text-main);
+            font-weight: 700;
+            text-align: right;
+          }
+
+          .history-slider-track {
+            position: relative;
+            height: 30px;
+            margin: 5px 0 2px;
+          }
+
+          .history-slider-rail,
+          .history-slider-selected {
+            position: absolute;
+            top: 12px;
+            height: 6px;
+            border-radius: 999px;
+          }
+
+          .history-slider-rail {
+            right: 0;
+            left: 0;
+            background: #cbd5e1;
+          }
+
+          .history-slider-selected {
+            background: #2563eb;
+          }
+
+          .history-range-input {
+            position: absolute;
+            inset: 0;
+            width: 100%;
+            height: 30px;
+            margin: 0;
+            appearance: none;
+            -webkit-appearance: none;
+            background: transparent;
+            pointer-events: none;
+          }
+
+          .history-range-input::-webkit-slider-runnable-track {
+            height: 6px;
+            background: transparent;
+          }
+
+          .history-range-input::-webkit-slider-thumb {
+            width: 20px;
+            height: 20px;
+            margin-top: -7px;
+            border: 3px solid #2563eb;
+            border-radius: 50%;
+            appearance: none;
+            -webkit-appearance: none;
+            background: #fff;
+            box-shadow: 0 1px 5px rgba(15, 23, 42, 0.3);
+            cursor: grab;
+            pointer-events: auto;
+          }
+
+          .history-range-input::-moz-range-track {
+            height: 6px;
+            background: transparent;
+          }
+
+          .history-range-input::-moz-range-thumb {
+            width: 14px;
+            height: 14px;
+            border: 3px solid #2563eb;
+            border-radius: 50%;
+            background: #fff;
+            box-shadow: 0 1px 5px rgba(15, 23, 42, 0.3);
+            cursor: grab;
+            pointer-events: auto;
+          }
+
+          .history-range-input:focus-visible::-webkit-slider-thumb {
+            outline: 3px solid rgba(37, 99, 235, 0.25);
+            outline-offset: 2px;
+          }
+
+          .history-range-input:focus-visible::-moz-range-thumb {
+            outline: 3px solid rgba(37, 99, 235, 0.25);
+            outline-offset: 2px;
+          }
+
           .chart-status {
             min-height: 22px;
             margin: 0 0 10px;
@@ -1448,6 +1553,22 @@ app.get("/", (req, res) => {
                 <button id="history-refresh" class="chart-refresh" type="button">Reîncarcă</button>
               </div>
             </div>
+            <div class="history-slider" aria-label="Selectarea intervalului din ultimele 90 de zile">
+              <div class="history-slider-summary">
+                <span>Glisează capetele pentru a restrânge intervalul</span>
+                <span id="history-slider-selection-label" class="history-slider-selection-label"></span>
+              </div>
+              <div class="history-slider-track">
+                <div class="history-slider-rail"></div>
+                <div id="history-slider-selected" class="history-slider-selected"></div>
+                <input id="history-slider-from" class="history-range-input" type="range" min="0" max="10000" step="1" aria-label="Începutul intervalului">
+                <input id="history-slider-to" class="history-range-input" type="range" min="0" max="10000" step="1" aria-label="Sfârșitul intervalului">
+              </div>
+              <div class="history-slider-scale">
+                <span id="history-slider-scale-start"></span>
+                <span id="history-slider-scale-end"></span>
+              </div>
+            </div>
             <p id="history-chart-status" class="chart-status">Graficul nu a fost încă încărcat.</p>
             <div class="chart-viewport">
               <canvas id="status-history-canvas" role="img" aria-label="Graficul stărilor serviciilor în timp"></canvas>
@@ -1488,6 +1609,12 @@ app.get("/", (req, res) => {
             var toInput = document.getElementById("history-to");
             var apply = document.getElementById("history-apply");
             var refresh = document.getElementById("history-refresh");
+            var sliderFrom = document.getElementById("history-slider-from");
+            var sliderTo = document.getElementById("history-slider-to");
+            var sliderSelected = document.getElementById("history-slider-selected");
+            var sliderSelectionLabel = document.getElementById("history-slider-selection-label");
+            var sliderScaleStart = document.getElementById("history-slider-scale-start");
+            var sliderScaleEnd = document.getElementById("history-slider-scale-end");
             var status = document.getElementById("history-chart-status");
             var hover = document.getElementById("history-hover");
             var canvas = document.getElementById("status-history-canvas");
@@ -1500,6 +1627,10 @@ app.get("/", (req, res) => {
             var retentionDays = ${STATUS_RETENTION_DAYS};
             var lastPreset = "24";
             var wheelTimer = null;
+            var sliderTimer = null;
+            var sliderScaleFrom = 0;
+            var sliderScaleTo = 0;
+            var SLIDER_STEPS = 10000;
             var MIN_SPAN = 5 * 60 * 1000;
 
             function pad(value) {
@@ -1509,6 +1640,47 @@ app.get("/", (req, res) => {
             function localInputValue(value) {
               var date = new Date(value);
               return date.getFullYear() + "-" + pad(date.getMonth() + 1) + "-" + pad(date.getDate()) + "T" + pad(date.getHours()) + ":" + pad(date.getMinutes());
+            }
+
+            function fullDateLabel(value) {
+              return new Intl.DateTimeFormat("ro-RO", {
+                day: "2-digit",
+                month: "2-digit",
+                year: "numeric",
+                hour: "2-digit",
+                minute: "2-digit"
+              }).format(new Date(value));
+            }
+
+            function resetSliderScale() {
+              sliderScaleTo = Date.now();
+              sliderScaleFrom = sliderScaleTo - Math.min(90, retentionDays) * 24 * 60 * 60 * 1000;
+              sliderScaleStart.textContent = fullDateLabel(sliderScaleFrom);
+              sliderScaleEnd.textContent = fullDateLabel(sliderScaleTo);
+            }
+
+            function sliderValueForTime(value) {
+              var span = Math.max(1, sliderScaleTo - sliderScaleFrom);
+              return Math.round(Math.max(0, Math.min(1, (value - sliderScaleFrom) / span)) * SLIDER_STEPS);
+            }
+
+            function timeForSliderValue(value) {
+              return sliderScaleFrom + Number(value) / SLIDER_STEPS * (sliderScaleTo - sliderScaleFrom);
+            }
+
+            function syncSlider() {
+              if (!sliderScaleFrom || !sliderScaleTo) resetSliderScale();
+              var fromValue = sliderValueForTime(currentFrom);
+              var toValue = sliderValueForTime(currentTo);
+              sliderFrom.value = String(fromValue);
+              sliderTo.value = String(toValue);
+              sliderSelected.style.left = fromValue / SLIDER_STEPS * 100 + "%";
+              sliderSelected.style.right = (SLIDER_STEPS - toValue) / SLIDER_STEPS * 100 + "%";
+              sliderSelectionLabel.textContent = fullDateLabel(currentFrom) + " — " + fullDateLabel(currentTo);
+              sliderFrom.setAttribute("aria-valuetext", fullDateLabel(currentFrom));
+              sliderTo.setAttribute("aria-valuetext", fullDateLabel(currentTo));
+              sliderFrom.style.zIndex = fromValue > SLIDER_STEPS - 250 ? "5" : "3";
+              sliderTo.style.zIndex = "4";
             }
 
             function setWindow(from, to, custom) {
@@ -1527,6 +1699,7 @@ app.get("/", (req, res) => {
               fromInput.value = localInputValue(start);
               toInput.value = localInputValue(end);
               if (custom) range.value = "custom";
+              syncSlider();
             }
 
             function applyPreset(load) {
@@ -1637,6 +1810,7 @@ app.get("/", (req, res) => {
                 currentTo = Date.parse(chartData.to);
                 fromInput.value = localInputValue(currentFrom);
                 toInput.value = localInputValue(currentTo);
+                syncSlider();
                 var mode = chartData.aggregated ? " · afișare agregată" : " · fiecare test este afișat";
                 status.textContent = chartData.rawSamples + " cicluri de verificare" + mode + " · retenție " + chartData.retentionDays + " zile";
                 drawChart();
@@ -1650,6 +1824,7 @@ app.get("/", (req, res) => {
               toggle.setAttribute("aria-expanded", String(!card.hidden));
               toggle.textContent = card.hidden ? "Afișează graficul" : "Ascunde graficul";
               if (!card.hidden) {
+                resetSliderScale();
                 applyPreset(false);
                 loadChart();
               }
@@ -1671,9 +1846,40 @@ app.get("/", (req, res) => {
               loadChart();
             });
             refresh.addEventListener("click", function () {
+              resetSliderScale();
               if (range.value === "custom") loadChart();
               else applyPreset(true);
             });
+
+            function moveSlider(source) {
+              var fromValue = Number(sliderFrom.value);
+              var toValue = Number(sliderTo.value);
+              var minimumGap = Math.max(1, Math.ceil(MIN_SPAN / (sliderScaleTo - sliderScaleFrom) * SLIDER_STEPS));
+              if (toValue - fromValue < minimumGap) {
+                if (source === sliderFrom) fromValue = Math.max(0, toValue - minimumGap);
+                else toValue = Math.min(SLIDER_STEPS, fromValue + minimumGap);
+              }
+              sliderFrom.value = String(fromValue);
+              sliderTo.value = String(toValue);
+              setWindow(timeForSliderValue(fromValue), timeForSliderValue(toValue), true);
+            }
+
+            function previewSlider(source) {
+              moveSlider(source);
+              clearTimeout(sliderTimer);
+              sliderTimer = setTimeout(loadChart, 180);
+            }
+
+            function commitSlider(source) {
+              moveSlider(source);
+              clearTimeout(sliderTimer);
+              loadChart();
+            }
+
+            sliderFrom.addEventListener("input", function () { previewSlider(sliderFrom); });
+            sliderTo.addEventListener("input", function () { previewSlider(sliderTo); });
+            sliderFrom.addEventListener("change", function () { commitSlider(sliderFrom); });
+            sliderTo.addEventListener("change", function () { commitSlider(sliderTo); });
             window.addEventListener("resize", drawChart);
 
             function canvasX(event) {
@@ -1747,6 +1953,7 @@ app.get("/", (req, res) => {
               applyPreset(true);
             });
 
+            resetSliderScale();
             applyPreset(false);
             window.setInterval(function () {
               if (card.hidden) window.location.reload();
